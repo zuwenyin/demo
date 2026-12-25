@@ -35,7 +35,7 @@
  *   pnpm start                                       默认 TJ2 厂区 + QUIZ_SCOPE 配置的范围，构建并真实提交
  *   pnpm start -- --code ALS8594                     指定工号（跳过 config 与交互）
  *   pnpm start -- --dry-run                          只构建提交体，不真实发送
- *   pnpm start -- --body-mode json                   body 用「密文外加引号」形态（默认 raw 裸密文）
+ *   pnpm start -- --body-mode raw                    body 用「裸 hex 密文」形态（默认 json：密文外加引号，与页面 axios v1 行为一致）
  *   pnpm start -- --submit-timeout 30000             提交接口超时（默认 15000；页面 axios 是 3000）
  *   pnpm start -- --skip-payload                     只做前三步，不构建提交请求体
  *   pnpm start -- --submit-exam-id 849774176309317   只处理这一份试卷（优先级高于范围配置）
@@ -175,7 +175,7 @@ interface CliOptions {
   codeBase64?: string
   /** 只构建提交体、不真实发送（默认会调用提交接口） */
   dryRun: boolean
-  /** 提交 body 形态：raw = 裸密文字符串（页面 axios 行为），json = 密文外加引号 */
+  /** 提交 body 形态：json = 密文外加引号（默认，页面 axios v1 行为）；raw = 裸密文字符串（备用对照） */
   bodyMode: 'raw' | 'json'
   /** 提交接口超时（毫秒） */
   submitTimeout: number
@@ -219,7 +219,7 @@ function valueHandlers(options: CliOptions): Record<string, (value: string) => v
       options.submitExamId = value
     },
     '--body-mode': (value) => {
-      options.bodyMode = value === 'json' ? 'json' : 'raw'
+      options.bodyMode = value === 'raw' ? 'raw' : 'json'
     },
     '--submit-timeout': (value) => {
       options.submitTimeout = toPositiveInt(value, options.submitTimeout)
@@ -252,7 +252,7 @@ function parseArgs(args: string[]): CliOptions {
     json: false,
     skipPayload: false,
     dryRun: false,
-    bodyMode: 'raw',
+    bodyMode: 'json',
     submitTimeout: DEFAULT_SUBMIT_TIMEOUT,
     allDays: false,
     catchUp: true,
@@ -824,7 +824,7 @@ async function main(): Promise<void> {
       json: false,
       skipPayload: false,
       dryRun: true,
-      bodyMode: 'raw',
+      bodyMode: 'json',
    */
   // 指定了具体接口：直接调用并打印原始响应
   if (options.input) {

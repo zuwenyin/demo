@@ -35,7 +35,7 @@ pnpm start
 | --- | --- |
 | `GET .../exam-data/exam_data_latest.json`（CDN） | 指针文件：`{"current":"exam_data_YYYY-MM-DD_HH-mm-ss.json"}`；**每天滚动，勿硬编码 examId** |
 | `GET .../exam-data/<current>?t=<版本号>`（CDN） | 全部试卷；`t = Math.floor(Date.now()/300000)` |
-| `POST https://ehs30sfun.asymchem.com.cn/api/StudentExam/SubmitByHtml` | body = **裸 SM2 密文 hex**（不带引号），`Content-Type: application/json` |
+| `POST https://ehs30sfun.asymchem.com.cn/api/StudentExam/SubmitByHtml` | body = **SM2 密文 hex 外面再加一层 JSON 引号**（`JSON.stringify(cipher)`，形态 B），`Content-Type: application/json` |
 | `GET .../api/StudentExam/GetCompletedExamsByHtml?code=<base64工号>` | 已答记录（页面在用，**本仓库未接入**，是"已答跳过/安全重试"的基石） |
 
 提交明文（加密前 `encodeURIComponent`）：
@@ -66,7 +66,7 @@ pnpm start
 3. 答案直接来自数据里的 `correctAnswer`（原系统把答案下发给前端）。
 4. **选项随机，且"显示字母 ≠ 内部值"**：渲染按显示位置编字母，`el-radio.label`（提交值）按原始索引编字母；判定/提交都在"原始字母"坐标系。⇒ 自动作答必须用 `correctAnswer` 原样提交；脚本第三步打印的 A/B/C/D 是**接口原始顺序**，不代表页面字母。用 `pnpm run simulate` 可直观看到。
 5. 提交粒度 = 试卷 × 工号（每个组合一份密文），串行提交。
-6. body 形态固定为"裸 hex 字符串"（页面 axios 行为），已实测被服务端接受；`--body-mode json` 仅备用对照。
+6. body 形态固定为"密文外加引号的 JSON 字符串"（形态 B）：页面 `service.post(url, encryptedData)` 的 Content-Type 是 `application/json`，**axios v1 会把字符串 payload 再 `JSON.stringify`**，所以真实发出的是 `"04..."`。**裸 hex（形态 A）不是合法 JSON**，服务端按 Newtonsoft 模型绑定解析会直接 400（`Input string '04...' is not a valid number. Path '', line 1, position 544`，position 就是 body 长度）——2026-12-25 踩过：当天上午还接受裸 hex、下午后端变更后开始严格按 JSON 解析。`--body-mode raw` 仅保留作对照。
 7. 无人值守三层：任务计划程序（定时 + 任务级重试）+ `run-daily.ps1`（按天日志、退出码兜底）+ 进程内重试（**GET 用 `UPSTREAM_RETRIES` 默认 3**、提交用 `SUBMIT_RETRIES` 默认 2，间隔均 0.5/1/2s；只对网络错误 / 超时 / 5xx / 429 重试，业务失败不重试）。**提交失败必须传导为退出码 1**，否则任务级的"失败重启"不会触发。`describeError`/`isRetryableError`/`isRetryableStatus`/`delay` 统一放在 `upstream.ts` 导出，别再在别处重复实现。
 
 ## 结构
@@ -113,6 +113,7 @@ Get-Content D:\testCode\demo\daily-quiz\logs\daily-quiz-$(Get-Date -Format 'yyyy
 | 偶发 `fetch failed`（含 `Client network socket disconnected before secure TLS connection was established`） | 该 CDN 新建连接约 15% 在 TLS 握手阶段被重置（实测走 TUN / 走 127.0.0.1:7897 都一样，与请求头无关）→ GET 已内置重试 3 次（0.5/1/2s，`UPSTREAM_RETRIES`）+ 提交重试 2 次 + 任务级重试 |
 | 日志写"提交失败"但任务结果 0x0 | 提交失败没传导到退出码 → 已修：`printSubmitStep` 返回失败明细、`main` 置 1；`run-daily.ps1` 另有"node 无退出码 / 输出含提交失败 → 按 1"兜底 |
 | 密文比页面短 1 字节 | 库输出不带 C1 的 `04` → 已补回 |
+| 提交返回 400 + `Input string '04...' is not a valid number. Path '', line 1, position N` | 发了裸 hex body（不是合法 JSON）→ 已改为默认发 `JSON.stringify(密文)`（形态 B） |
 | 重复运行仍会请求一次提交 | 未做"已答跳过" → 后端返回 `code=400`「您已经参加过该考试」，脚本按成功处理，不影响成绩 |
 | 多选题字母顺序 | 页面提交按点击顺序 `join()`、判定 `sort()`；当前按 `correctAnswer` 原样提交（现数据均为升序），**遇到乱序需先确认** |
 

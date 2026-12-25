@@ -349,7 +349,7 @@ export function printSubmitPayload(options: PrintSubmitOptions): void {
     console.log(`  ${label('Code')} : ${code}（${codeSource}）`)
     console.log(`  ${label('明文')} : ${payload.plainJson}`)
     console.log(`  ${label('密文')} : ${payload.cipherWithPrefix}`)
-    console.log(`  ${label('body')} : ${Buffer.byteLength(payload.cipherWithPrefix)} 字节（裸 hex 字符串）`)
+    console.log(`  ${label('body')} : ${Buffer.byteLength(JSON.stringify(payload.cipherWithPrefix))} 字节（密文外加引号的 JSON 字符串）`)
     console.log(`  ${label('自检')} : ${checked === payload.urlEncoded ? ok('解密后与明文一致') : warn('未通过（缺少私钥或密文异常）')}`)
     return
   }
@@ -450,7 +450,7 @@ export interface SubmitResponseResult {
 export interface SubmitOptions {
   env: EnvConfig
   payload: SubmitPayload
-  /** body 形态：raw = 裸密文字符串（页面 axios 行为）；json = 密文外加引号 */
+  /** body 形态：json = 密文外加引号（默认，页面 axios v1 行为）；raw = 裸密文字符串（备用对照） */
   bodyMode: 'raw' | 'json'
   timeout: number
   dryRun: boolean
@@ -464,14 +464,16 @@ export interface SubmitOptions {
 export async function submitExam(options: SubmitOptions): Promise<SubmitResponseResult | null> {
   const { env, payload, bodyMode, timeout, dryRun, title } = options
   const url = `${env.VITE_API_URL ?? ''}${SUBMIT_PATH}`
-  // 页面：service.post(url, encryptedData)，data 是字符串，axios 不会 JSON.stringify，body 即裸密文
+  // 页面：service.post(url, encryptedData)，Content-Type 为 application/json 时 axios v1 会把字符串 payload 再
+  // JSON.stringify → 实际发出的是「密文外加引号」的 JSON 字符串（形态 B）
+  // 裸 hex（形态 A）不是合法 JSON，服务端按 JSON 解析请求体会报 400（2026-12-25 踩过），只作备用对照
   const body = bodyMode === 'json' ? JSON.stringify(payload.cipherWithPrefix) : payload.cipherWithPrefix
   const privateKey = env.VITE_SM_PRIVATE_KEY ?? ''
 
   console.log(heading(title))
   console.log(`${label('POST')}      ${url}`)
   console.log(`${label('Content-Type')} : application/json`)
-  console.log(`${label('body 形态')} : ${bodyMode === 'raw' ? '裸 hex 密文字符串（与页面 axios 行为一致）' : 'JSON 字符串（密文外加引号）'}`)
+  console.log(`${label('body 形态')} : ${bodyMode === 'raw' ? '裸 hex 密文字符串（备用对照，服务端会按 JSON 解析失败）' : 'JSON 字符串（密文外加引号，与页面 axios v1 行为一致）'}`)
   console.log(`${label('body 长度')} : ${Buffer.byteLength(body)} 字节`)
   console.log(`${label('密文格式')}  : C1 带 04 前缀（与页面 SmCryptoV2 一致）`)
   console.log(`${label('请求超时')}  : ${timeout}ms`)
